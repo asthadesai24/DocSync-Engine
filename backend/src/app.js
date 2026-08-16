@@ -7,6 +7,7 @@ import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import healthRoutes from './routes/health.routes.js';
 import eventRoutes from './routes/eventRoutes.js';
+import reconciliationRoutes from './routes/reconciliationRoutes.js';
 
 /**
  * Allowlist check. Requests without an Origin header (curl, probes,
@@ -45,6 +46,8 @@ export function createApp() {
   // Documented paths, plus the same routes under the versioned prefix.
   app.use(eventRoutes);
   app.use('/api/v1', eventRoutes);
+  app.use(reconciliationRoutes);
+  app.use('/api/v1', reconciliationRoutes);
 
   // 404 first, then the single error middleware — both must come after routes.
   app.use(notFound);

@@ -1,11 +1,19 @@
-import { findLateArrivals, orderEvents } from './eventOrdering.js';
-import { changesDiagram, isExplanation, resolveDiagramChange } from './rules.js';
+import { findLateArrivals, orderEvents, toIsoString } from './eventOrdering.js';
+import {
+  DECISIONS,
+  DECISION_REASONS,
+  changesDiagram,
+  isExplanation,
+  resolveDiagramChange,
+} from './rules.js';
 import {
   applyDiagramChange,
   applyExplanation,
   createInitialState,
   diagramProvenance,
+  diffStates,
   recordProcessedEvent,
+  versionSnapshot,
 } from './stateManager.js';
 import {
   detectDuplicate,
@@ -36,6 +44,7 @@ import {
  * @returns {Readonly<{
  *   diagramId: string|null,
  *   state: object,
+ *   decisions: object[],
  *   conflicts: object[],
  *   appliedEventIds: string[],
  *   ignoredEvents: object[],
@@ -63,64 +72,141 @@ export function reconcile(events, options = {}) {
   const ordered = orderEvents(scoped);
 
   let state = createInitialState(diagramId);
+  const decisions = [];
   const conflicts = [];
   const appliedEventIds = [];
   const ignoredEvents = [];
   const seenEventIds = new Set();
 
   for (const event of ordered) {
-    // --- duplicates are ignored outright, before anything else ---
-    const duplicate = detectDuplicate(event, seenEventIds);
-    if (duplicate) {
-      conflicts.push(duplicate);
-      ignoredEvents.push(ignored(event, 'duplicate_event'));
-      continue;
-    }
-    seenEventIds.add(event.eventId);
+    const before = state;
+    const outcome = processEvent(before, event, { seenEventIds, lateEventIds });
 
-    // Informational: ordering has already put this event in its correct place.
-    const late = detectLateEvent(event, lateEventIds);
-    if (late) conflicts.push(late);
+    state = outcome.state;
+    conflicts.push(...outcome.conflicts);
 
-    if (changesDiagram(event)) {
-      const decision = resolveDiagramChange(diagramProvenance(state), event);
-
-      const editConflict = detectEditConflict(state, event, decision);
-      if (editConflict) conflicts.push(editConflict);
-
-      if (decision.winner !== 'incoming') {
-        // A lower-authority change loses, but it is still history: recorded as
-        // processed and reported, never silently dropped.
-        state = recordProcessedEvent(state, event);
-        ignoredEvents.push(ignored(event, decision.reason));
-        continue;
-      }
-
-      // Checked before applying, while the outgoing version is still in state.
-      const stale = detectStaleExplanation(state, event);
-      if (stale) conflicts.push(stale);
-
-      state = applyDiagramChange(state, event);
-      appliedEventIds.push(event.eventId);
-    } else if (isExplanation(event)) {
-      state = applyExplanation(state, event);
+    if (outcome.decision === DECISIONS.APPLIED) {
       appliedEventIds.push(event.eventId);
     } else {
-      ignoredEvents.push(ignored(event, 'unsupported_event_type'));
-      continue;
+      // A rejected or duplicate event is still reported, never silently dropped.
+      ignoredEvents.push(ignored(event, outcome.reason));
     }
 
-    state = recordProcessedEvent(state, event);
+    decisions.push(decisionRecord(event, outcome, before, state));
   }
 
   return Object.freeze({
     diagramId,
     state,
+    // One entry per event, in replay order. This is what the audit trail is
+    // built from: the aggregate fields below answer "what is true now", and
+    // `decisions` answers "how each event got us here".
+    decisions: Object.freeze(decisions),
     conflicts: Object.freeze(conflicts),
     appliedEventIds: Object.freeze(appliedEventIds),
     ignoredEvents: Object.freeze(ignoredEvents),
     orderedEventIds: Object.freeze(ordered.map((event) => event.eventId)),
     eventCount: ordered.length,
+  });
+}
+
+/**
+ * Decides one event's fate and returns the state that follows it.
+ *
+ * Split out of the loop so every path is forced to produce a decision and a
+ * reason — the audit trail cannot have holes if there is no way to fall out of
+ * this function without naming what happened.
+ *
+ * `seenEventIds` is mutated here: the duplicate check and the record of having
+ * seen an event belong together, and separating them invites the bug where an
+ * event is checked but never recorded.
+ *
+ * @returns {{state: object, decision: string, reason: string, conflicts: object[]}}
+ */
+function processEvent(state, event, { seenEventIds, lateEventIds }) {
+  // --- duplicates are ignored outright, before anything else ---
+  const duplicate = detectDuplicate(event, seenEventIds);
+  if (duplicate) {
+    return {
+      state,
+      decision: DECISIONS.IGNORED,
+      reason: DECISION_REASONS.DUPLICATE_EVENT,
+      conflicts: [duplicate],
+    };
+  }
+  seenEventIds.add(event.eventId);
+
+  const conflicts = [];
+
+  // Informational: ordering has already put this event in its correct place.
+  const late = detectLateEvent(event, lateEventIds);
+  if (late) conflicts.push(late);
+
+  if (changesDiagram(event)) {
+    const resolution = resolveDiagramChange(diagramProvenance(state), event);
+
+    const editConflict = detectEditConflict(state, event, resolution);
+    if (editConflict) conflicts.push(editConflict);
+
+    if (resolution.winner !== 'incoming') {
+      // A lower-authority change loses, but it was still processed.
+      return {
+        state: recordProcessedEvent(state, event),
+        decision: DECISIONS.REJECTED,
+        reason: resolution.reason,
+        conflicts,
+      };
+    }
+
+    // Checked before applying, while the outgoing version is still in state.
+    const stale = detectStaleExplanation(state, event);
+    if (stale) conflicts.push(stale);
+
+    return {
+      state: recordProcessedEvent(applyDiagramChange(state, event), event),
+      decision: DECISIONS.APPLIED,
+      reason: resolution.reason,
+      conflicts,
+    };
+  }
+
+  if (isExplanation(event)) {
+    return {
+      state: recordProcessedEvent(applyExplanation(state, event), event),
+      decision: DECISIONS.APPLIED,
+      reason: DECISION_REASONS.EXPLANATION_APPLIED,
+      conflicts,
+    };
+  }
+
+  // Unreachable through the API — the validator allows only three types — but
+  // the engine accepts any array, so the branch has to exist.
+  return {
+    state,
+    decision: DECISIONS.IGNORED,
+    reason: DECISION_REASONS.UNSUPPORTED_EVENT_TYPE,
+    conflicts,
+  };
+}
+
+/**
+ * The auditable record of one decision. Contains no clock reading, so replaying
+ * the same events produces the same trace every time; the audit service stamps
+ * the wall-clock time when it persists a record.
+ */
+function decisionRecord(event, outcome, before, after) {
+  return Object.freeze({
+    eventId: event.eventId,
+    eventType: event.eventType,
+    diagramId: event.diagramId ?? null,
+    source: event.source,
+    timestamp: toIsoString(event.timestamp),
+    decision: outcome.decision,
+    reason: outcome.reason,
+    conflicts: Object.freeze([...outcome.conflicts]),
+    previousVersion: versionSnapshot(before),
+    resultingVersion: versionSnapshot(after),
+    stateChanges: diffStates(before, after),
   });
 }
 

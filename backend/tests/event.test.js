@@ -12,14 +12,18 @@ const { connectDatabase, disconnectDatabase, ensureIndexes } = await import(
   '../src/config/database.js'
 );
 const { default: Event } = await import('../src/models/Event.js');
+const { default: AuditRecord } = await import('../src/models/AuditRecord.js');
 
 let server;
 let baseUrl;
 
-// The model blocks deleteMany, so test cleanup goes through the raw driver
-// collection. That the guard forces this is itself the point.
+// The models block deleteMany, so test cleanup goes through the raw driver
+// collections. That the guard forces this is itself the point. Audit records are
+// cleared too: posting an event now reconciles and audits it, so this database
+// accumulates them as a side effect.
 async function clearEvents() {
   await Event.collection.deleteMany({});
+  await AuditRecord.collection.deleteMany({});
 }
 
 test.before(async () => {

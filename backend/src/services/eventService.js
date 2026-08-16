@@ -87,20 +87,35 @@ export async function getEventsForDiagram(diagramId) {
 }
 
 /**
- * Full events for one diagram, in replay order, with `payload` kept.
+ * Full events for one diagram, with `payload` kept, in the order they arrived.
  *
  * Separate from getEventsForDiagram because that one is an API projection: it
  * drops `payload` so raw submissions never reach a client. The reconciliation
  * engine needs the payload — diagram_json, explanation_text, changes — to
- * rebuild state, so it reads through here instead. Internal use only; nothing
- * routes to it.
+ * rebuild state, so it reads through here instead.
+ *
+ * Sorted by `ingestedAt`, not `timestamp`, which looks wrong and is deliberate.
+ * The engine sorts chronologically itself; what it cannot recover on its own is
+ * the order events *arrived* in, and that is the only way to know an event was a
+ * late arrival. Handing it a timestamp-sorted list would silently make every
+ * history look like it arrived in perfect order.
+ *
+ * `_id` breaks ties rather than eventId: two events ingested in the same
+ * millisecond need a tie-break that reflects insertion order, and an ObjectId
+ * carries a per-process counter that does. Sorting on eventId would order them
+ * alphabetically and could invent an arrival sequence that never happened —
+ * hiding a real late arrival, or inventing one. It is excluded from the
+ * projection but still available to sort on.
+ *
+ * The sort is not index-backed — one diagram's history is small enough that an
+ * in-memory sort is cheaper than carrying another index for it.
  */
 export async function getEventsForReconciliation(diagramId) {
   assertDatabaseReady();
 
   return Event.find({ diagramId })
     .select('-_id')
-    .sort({ timestamp: 1, eventId: 1 })
+    .sort({ ingestedAt: 1, _id: 1 })
     .lean();
 }
 

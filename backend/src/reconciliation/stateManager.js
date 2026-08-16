@@ -167,4 +167,60 @@ export function diagramProvenance(state) {
   };
 }
 
+/**
+ * The version counters alone. An audit record stores one of these from before
+ * the event and one from after, which is the cheapest honest answer to "what
+ * did this event move?".
+ */
+export function versionSnapshot(state) {
+  return Object.freeze({
+    diagramVersion: state.diagramVersion,
+    explanationVersion: state.explanationVersion,
+    explanationStatus: state.explanationStatus,
+  });
+}
+
+/**
+ * Fields an audit record reports on, as [label, reader] pairs.
+ *
+ * `lastProcessedEvent` is deliberately absent: it changes on every single event,
+ * so including it would put one meaningless entry in every audit record and bury
+ * the changes that matter. `diagramId` is absent because it never changes.
+ */
+const AUDITED_FIELDS = Object.freeze([
+  ['diagramVersion', (s) => s.diagramVersion],
+  ['diagram.content', (s) => s.diagram?.content ?? null],
+  ['diagram.systemChanges', (s) => s.diagram?.systemChanges ?? null],
+  ['diagram.authority', (s) => s.diagram?.authority ?? null],
+  ['explanation', (s) => s.explanation],
+  ['explanationVersion', (s) => s.explanationVersion],
+  ['explanationStatus', (s) => s.explanationStatus],
+  ['generatedFromDiagramVersion', (s) => s.generatedFromDiagramVersion],
+]);
+
+/**
+ * Field-level diff between two states, as [{field, from, to}].
+ *
+ * Compared by JSON serialization rather than reference, because `diagram.content`
+ * is a nested object that is rebuilt on every change — reference equality would
+ * report a change on every event even when the content is identical.
+ *
+ * An empty array is a meaningful result: it means the event was processed and
+ * moved nothing, which is exactly what a rejected or duplicate event looks like.
+ */
+export function diffStates(before, after) {
+  const changes = [];
+
+  for (const [field, read] of AUDITED_FIELDS) {
+    const from = read(before) ?? null;
+    const to = read(after) ?? null;
+
+    if (JSON.stringify(from) !== JSON.stringify(to)) {
+      changes.push(Object.freeze({ field, from, to }));
+    }
+  }
+
+  return Object.freeze(changes);
+}
+
 export { bodyOf };

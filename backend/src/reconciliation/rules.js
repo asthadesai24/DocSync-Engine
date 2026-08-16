@@ -41,6 +41,31 @@ export const RESOLUTIONS = Object.freeze({
   SUPERSEDED_BY_LATER_EVENT: 'superseded_by_later_event',
 });
 
+/**
+ * What the engine did with an event. Every processed event gets exactly one of
+ * these, which is what makes the audit trail complete rather than a log of
+ * interesting moments only.
+ *
+ *   applied  — the event changed the state
+ *   rejected — the event was a real diagram change that lost to another change
+ *   ignored  — the event never competed (a duplicate, or a type with no effect)
+ */
+export const DECISIONS = Object.freeze({
+  APPLIED: 'applied',
+  REJECTED: 'rejected',
+  IGNORED: 'ignored',
+});
+
+/**
+ * Reasons that are not diagram-change resolutions, so they have no place in
+ * RESOLUTIONS but still need to be recorded.
+ */
+export const DECISION_REASONS = Object.freeze({
+  DUPLICATE_EVENT: 'duplicate_event',
+  EXPLANATION_APPLIED: 'explanation_applied',
+  UNSUPPORTED_EVENT_TYPE: 'unsupported_event_type',
+});
+
 export function priorityOf(source) {
   const priority = SOURCE_PRIORITY[source];
   if (priority === undefined) {
