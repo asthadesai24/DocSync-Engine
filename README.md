@@ -335,34 +335,4 @@ Collection `events` carries four indexes: `_id`, a **unique** index on `eventId`
 guarantee behind duplicate rejection), a compound `diagramId + timestamp + eventId` index
 serving the history query, and `timestamp` for time-range reads.
 
-## Current Phase
 
-**Current Phase: Phase 2 — MongoDB Persistence & Immutable Event Store**
-
-Done in this phase:
-
-- MongoDB connection module with status reporting, graceful disconnect, and an awaited
-  index build (Mongoose builds indexes in the background, so writes that race the unique
-  index would otherwise slip duplicates through)
-- `Event` model: normalized shape, auto `ingestedAt`, `schemaVersion: 1`, original body
-  kept in `payload`, immutability enforced in the schema and its hooks
-- Standalone validator: required fields, ISO 8601 timestamps, per-type payload fields, and
-  per-type source restrictions, reported as a structured `400` listing every problem
-- `POST /events` and `GET /events/:diagramId` through routes → controller → service, with
-  no database calls above the service layer
-- Idempotent ingestion: pre-check plus a caught duplicate-key error, so concurrent
-  submissions of one `eventId` insert exactly one document
-- 22 event tests alongside the 6 Phase 1 tests, on an isolated test database
-
-Completed in Phase 1:
-
-- Express app with configuration, routing, and error layers separated
-- `GET /health` through routes → controller → service
-- CORS allowlist for the Vite dev server, rejections returned as `403 CORS_ORIGIN_NOT_ALLOWED`
-- 404 handler plus a single error middleware; graceful shutdown on `SIGINT`/`SIGTERM`
-- React page consuming `/health` through a service module and a `useBackendHealth` hook
-- Root scripts, `.gitignore`, `.env.example` files, and API tests
-
-Not implemented yet, by design: the reconciliation engine, conflict detection, authority
-and resolution rules, the state manager, the audit engine, replay, AI regeneration,
-reconciliation history, the React reconciliation dashboard, Docker, and authentication.
