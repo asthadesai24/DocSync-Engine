@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "skills": {
+    "javascript": { "path": "javascript/SKILL.md", "dependencies": [] },
+    "react": { "path": "react/SKILL.md", "dependencies": ["javascript"] },
+    "nodejs": { "path": "nodejs/SKILL.md", "dependencies": ["javascript"] },
+    "express": { "path": "express/SKILL.md", "dependencies": ["javascript", "nodejs"] },
+    "mongodb": { "path": "mongodb/SKILL.md", "dependencies": [] },
+    "mysql": { "path": "mysql/SKILL.md", "dependencies": [] },
+    "html5": { "path": "html5/SKILL.md", "dependencies": [] },
+    "css": { "path": "css/SKILL.md", "dependencies": [] },
+    "docker": { "path": "docker/SKILL.md", "dependencies": [] },
+    "fullstack": { "path": "fullstack/SKILL.md", "dependencies": [] }
+  }
+}
