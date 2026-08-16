@@ -86,4 +86,22 @@ export async function getEventsForDiagram(diagramId) {
   return docs.map(toSummary);
 }
 
+/**
+ * Full events for one diagram, in replay order, with `payload` kept.
+ *
+ * Separate from getEventsForDiagram because that one is an API projection: it
+ * drops `payload` so raw submissions never reach a client. The reconciliation
+ * engine needs the payload — diagram_json, explanation_text, changes — to
+ * rebuild state, so it reads through here instead. Internal use only; nothing
+ * routes to it.
+ */
+export async function getEventsForReconciliation(diagramId) {
+  assertDatabaseReady();
+
+  return Event.find({ diagramId })
+    .select('-_id')
+    .sort({ timestamp: 1, eventId: 1 })
+    .lean();
+}
+
 export { toSummary };
