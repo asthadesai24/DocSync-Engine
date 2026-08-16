@@ -1,10 +1,10 @@
 import ErrorBoundary from './components/ErrorBoundary.jsx';
-import HomePage from './pages/HomePage.jsx';
+import DashboardPage from './pages/DashboardPage.jsx';
 
 function App() {
   return (
     <ErrorBoundary>
-      <HomePage />
+      <DashboardPage />
     </ErrorBoundary>
   );
 }
