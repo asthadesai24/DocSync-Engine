@@ -7,8 +7,7 @@ This service ingests all three as immutable events, deterministically replays th
 current documentation state, records why every event won or lost, and shows the result in a
 React dashboard.
 
-**Status: Phases 1–5 complete.** Foundation, event store, reconciliation engine, audit +
-reconciliation API, and dashboard. 86 backend tests pass.
+
 
 ## Tech Stack
 
