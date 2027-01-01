@@ -240,7 +240,8 @@ The 1 January 2027 clean set predates backend collection initialization.
 It can recover provisioned identities but cannot demonstrate recovery of later
 events or indexes. The pre-recovery set followed an unclean shutdown. Keep it
 separate. Both sets passed SHA-256 and archive listing checks during Step 7.6.
-The config archive contained just its directory. Neither set has been restored.
+The config archive contained just its directory. The [clean restore report](../release-readiness-v0.2.0.md)
+records the isolated recovery. The unclean set remains untested.
 
 For a trusted local backup, validate both archives before planning a restore.
 Adjacent checksums detect corruption but do not authenticate the backup source.
