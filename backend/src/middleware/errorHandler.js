@@ -1,4 +1,5 @@
 import { isProduction } from '../config/environment.js';
+import { logFailure } from '../config/logging.js';
 
 const GENERIC_MESSAGE = 'An unexpected error occurred.';
 
@@ -29,13 +30,7 @@ export function errorHandler(err, req, res, next) {
   const code = resolveCode(err, status);
   const safeToExpose = status < 500 || err.expose === true;
 
-  if (status >= 500) {
-    console.error(`[error] ${req.method} ${req.originalUrl} requestId=${req.id}`, err);
-  } else {
-    console.warn(
-      `[warn] ${req.method} ${req.originalUrl} requestId=${req.id} status=${status} code=${code}`,
-    );
-  }
+  logFailure('HTTP request failed', err, status);
 
   // Nothing useful can be sent once the response has started streaming.
   if (res.headersSent) {

@@ -1,3 +1,4 @@
+import { logFailure } from '../config/logging.js';
 import {
   EventValidationError,
   getEventsForDiagram,
@@ -59,10 +60,7 @@ async function reconcileFor(event) {
   try {
     return await reconcileAfterIngest(event.diagramId, event.eventId);
   } catch (err) {
-    console.error(
-      `[reconciliation] failed for event ${event.eventId} on diagram ${event.diagramId}:`,
-      err.message,
-    );
+    logFailure('Event reconciliation failed', err);
 
     return {
       diagramId: event.diagramId,

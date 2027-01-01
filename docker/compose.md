@@ -40,12 +40,54 @@ receives the mounted secret at `/run/secrets/mongo_app_password` through
 retains URI support when the file setting is absent. Protect access to the
 Windows account and Docker daemon. Avoid shell tracing and environment dumps.
 
+Compose sets production mode, port 5000, the two loopback browser origins
+on port 8080 and the mounted file path. These runtime settings take precedence
+over image defaults. Both build contexts exclude local environment files.
+The Node user owns the secret at UID/GID 1000:1000 with mode 0400.
+Recheck the numeric IDs after changing the base image. The backend rejects
+unreadable files and passwords outside the Step 5 base64url format.
+
+Backend failure logs include fixed operation labels, HTTP status when
+available and selected diagnostic codes. They omit raw errors, request IDs,
+URLs and payloads. This reduces debugging detail. Avoid putting credentials
+in query strings because proxy access logs can record them.
+
 If preflight rejects storage, inspect all owners and follow the
 [MongoDB runbook](mongodb/README.md). Never create empty substitutes,
 regenerate credentials, prune volumes or run initialization again.
 For a 502, check backend health and shared network membership first.
 If the backend exits, verify the original Windows account and credential
 file, then run the database access checks before retrying.
+
+## Automated checks
+
+Run from the repository root in Windows PowerShell. A failed check stops
+the script and returns a nonzero exit code to the calling process.
+
+```powershell
+powershell.exe -NoProfile -File .\docker\Test-DocSyncInfrastructure.ps1
+if ($LASTEXITCODE) { throw 'DocSync verification failed' }
+```
+
+The verifier runs preflight, then checks container health, published ports,
+exact network membership, DNS isolation, storage ownership, filesystem
+permissions and HTTP responses. It requires all three services to be running.
+Unexpected network members, including temporary debugging containers, fail
+the check. Without baseline arguments it reports volume creation times only.
+Use the [recorded timestamps](mongodb/README.md#storage-verification-and-recovery-rehearsal)
+to enable both identity comparisons. No test writes are required.
+
+To check the mounted secret after a backend deployment, inspect metadata only.
+
+```powershell
+docker compose exec -T backend stat -c '%u:%g %a' /run/secrets/mongo_app_password
+docker compose exec -T backend sh -c 'test -r /run/secrets/mongo_app_password && test ! -w /run/secrets/mongo_app_password'
+if ($LASTEXITCODE) { throw 'Backend secret access failed' }
+docker compose exec -T --user 65534:65534 backend sh -c 'test ! -r /run/secrets/mongo_app_password && test ! -w /run/secrets/mongo_app_password'
+if ($LASTEXITCODE) { throw 'Unexpected secret access' }
+```
+
+Expect `1000:1000 400`. Stop and investigate any mismatch before continuing.
 
 ## Read-only smoke tests
 
@@ -75,6 +117,17 @@ foreach ($route in 'events','reconciliation') {
 ```
 
 ## Verification record, 1 January 2027
+
+### Step 7 hardening
+
+With Compose v5.8.1, all 46 database-independent tests and 34 live checks
+with both creation timestamps passed. Only the backend was rebuilt and
+recreated. The frontend and MongoDB retained their container IDs. The backend
+read the owner-only secret, UID 65534 was denied and neither could write it.
+A synthetic 404 produced a backend warning without the supplied request ID.
+The database-backed suite and an isolated backup restore remain outside this run.
+
+### Step 6 integration
 
 | Check | Observed result |
 | --- | --- |

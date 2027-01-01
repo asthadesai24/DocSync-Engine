@@ -29,19 +29,26 @@ function Assert-DocSyncStorage {
     $ids = @(Invoke-DocSyncDockerChecked ps -aq --no-trunc)
     $attachments = @{}
     foreach ($id in $ids) {
-        $attachments[$id] = @(Invoke-DocSyncDockerChecked inspect --type container $id --format '{{range .Mounts}}{{println .Name .Destination}}{{end}}')
+        $attachments[$id] = @(Invoke-DocSyncDockerChecked inspect --type container $id --format '{{range .Mounts}}{{println .Name .Destination .Type .RW}}{{end}}')
     }
     foreach ($volume in $mounts.Keys) {
-        $name = Invoke-DocSyncDockerChecked volume inspect $volume --format '{{.Name}}'
-        if ($name -ne $volume) { throw "Missing volume: $volume" }
+        $metadata = Invoke-DocSyncDockerChecked volume inspect $volume --format '{{.Name}} {{.Driver}} {{json .Labels}}'
+        $name, $driver, $json = $metadata -split ' ', 3
+        $labels = $json | ConvertFrom-Json
+        $purpose = if ($mounts[$volume] -eq '/data/db') { 'mongodb-data' } else { 'mongodb-config' }
+        if ($name -cne $volume -or $driver -cne 'local' -or
+            $labels.'docsync.project' -cne 'docsync-engine' -or $labels.'docsync.purpose' -cne $purpose) {
+            throw "Unexpected volume name, driver or ownership labels: $volume"
+        }
         $owners = @($ids | Where-Object { $attachments[$_] -like "$volume *" })
         if ($owners.Count -eq 0 -and $expected.Count -eq 0) { continue }
         if ($owners.Count -ne 1 -or $expected.Count -ne 1 -or $owners[0] -ne $expected[0]) {
             throw "Unexpected container attachment to $volume. Verify the standalone handoff."
         }
         $bindings = $attachments[$owners[0]]
-        if (@($bindings) -notcontains "$volume $($mounts[$volume])") {
-            throw "Unexpected mount destination for $volume."
+        $references = @($bindings -like "$volume *")
+        if ($references.Count -ne 1 -or $references[0] -cne "$volume $($mounts[$volume]) volume true") {
+            throw "Expected a single read/write named mount at $($mounts[$volume]) for $volume."
         }
     }
 }

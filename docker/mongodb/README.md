@@ -216,6 +216,78 @@ before reusing the original standalone launch command with the existing resource
    credentials before making changes. Never initialize a replacement volume
    as a shortcut to recovery.
 
+## Storage verification and recovery rehearsal
+
+Run from the repository root. These timestamps belong to the original Step 6
+installation. For another installation, use its independently recorded baseline.
+Omitting the two arguments reports creation times without comparing them.
+
+```powershell
+.\docker\Test-DocSyncInfrastructure.ps1 `
+    -DataCreatedAt '2026-12-31T10:38:02Z' `
+    -ConfigCreatedAt '2026-12-31T10:38:02Z'
+```
+
+Preflight checks local volume drivers, project and purpose labels, exclusive
+attachments (including stopped containers) and read/write destinations. The
+live verifier also checks the running owner, process UID and directory access
+without writing a probe. Timestamps help detect replacements but cannot prove
+data integrity. A mismatch requires investigation before startup or migration.
+
+### Cold backup checks
+
+The 1 January 2027 clean set predates backend collection initialization.
+It can recover provisioned identities but cannot demonstrate recovery of later
+events or indexes. The pre-recovery set followed an unclean shutdown. Keep it
+separate. Both sets passed SHA-256 and archive listing checks during Step 7.6.
+The config archive contained just its directory. Neither set has been restored.
+
+For a trusted local backup, validate both archives before planning a restore.
+Adjacent checksums detect corruption but do not authenticate the backup source.
+
+```powershell
+$dir = Join-Path $env:LOCALAPPDATA 'DocSync-Engine\backups\clean-20270101-094153'
+foreach ($part in 'db','configdb') {
+    $file = Join-Path $dir "$part.tar"
+    $expected = (Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop).Trim()
+    $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
+    if ($expected -notmatch '^[a-f0-9]{64}$' -or $actual -ne $expected) {
+        throw "Checksum mismatch for $part"
+    }
+    $entries = @(tar.exe -tf $file)
+    if ($LASTEXITCODE -or !$entries.Count -or ($entries -notmatch "^$part/") -or
+        ($entries -match '(^|/)\.\.(/|$)')) { throw "Unexpected archive layout for $part" }
+    if ($part -eq 'db' -and $entries -notcontains 'db/WiredTiger.wt') {
+        throw 'Missing WiredTiger metadata'
+    }
+    Write-Output "PASS $part checksum and listing"
+}
+```
+
+### Isolated rehearsal plan
+
+1. Obtain approval for a disposable restore. Select a matched clean archive
+   pair and its snapshot-time inventory. Confirm the original DPAPI account
+   and machine are available. Keep backups and credentials outside Git.
+2. Allocate two new empty test volumes and a unique test container name.
+   Verify neither test volume is a live volume or attached elsewhere.
+   Use the recorded MongoDB image digest, no network and no published ports.
+3. Restore into the empty test volumes with MongoDB stopped. Preserve numeric
+   ownership and modes. Map archive roots to the correct mount paths exactly
+   once. Check for accidental nested directories before starting the test server.
+4. Start only the test server with authentication. Verify health, then point
+   the verification helper's container variable at the verified test ID.
+   Run only verify-mongodb. Compare roles, counts and index definitions to
+   the selected snapshot. Never initialize restored credentials.
+5. Record elapsed recovery time, snapshot age and discrepancies. If checks
+   fail, preserve evidence and leave the live system unchanged. Stop the test
+   server cleanly and confirm exit 0. Check live service health again.
+   Any cutover or disposal of test storage requires separate approval.
+
+Before relying on backups for populated data, schedule a fresh clean backup
+with snapshot-time counts and indexes, then repeat the isolated rehearsal.
+Agree acceptable data loss and downtime with the project owner before cutover.
+
 ## Integration boundaries
 
 Keep the Windows service on its existing loopback port. The automated backend

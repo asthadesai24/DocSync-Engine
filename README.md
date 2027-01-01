@@ -149,7 +149,9 @@ Open [the dashboard](http://127.0.0.1:8080/). Starting the frontend also
 starts its dependencies. The helper uses local application images and waits
 for health checks. Use `docker compose stop` to stop the stack and the same
 helper to bring it back. See the [operations guide and test results](docker/compose.md)
-for routing, secrets, smoke tests and recovery.
+for routing, secrets, smoke tests and recovery. To check a running stack without
+restarting it, run `.\docker\Test-DocSyncInfrastructure.ps1`. For volume identity
+checks, supply both timestamps from the [storage baseline](docker/mongodb/README.md#storage-verification-and-recovery-rehearsal).
 
 ## Installation
 
@@ -186,8 +188,9 @@ does not start and serve requests it cannot persist.
 
 ## Environment Variables
 
-Copy each `.env.example` to `.env` in the same directory. The defaults work for local
-development, so `.env` files are optional.
+For local development the backend uses existing process variables first,
+then values from `.env` in its working directory, then application defaults.
+The Compose stack supplies its own settings and needs no root `.env` file.
 
 `backend/.env`
 
@@ -197,9 +200,10 @@ development, so `.env` files are optional.
 | `NODE_ENV` | `development` | One of `development`, `test`, `production` |
 | `MONGODB_URI` | `mongodb://localhost:27017/documentation_reconciliation` | MongoDB connection string |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origin allowlist |
+| `MONGODB_PASSWORD_FILE` | Unset | Alternative to the URI for the provisioned Compose application user |
 
-Credentials belong in `.env`, which is git-ignored — never in source. Only
-`.env.example` is committed.
+Keep credentials out of templates and source control. Compose loads the application
+secret through the [DPAPI launcher](docker/compose.md#credentials-and-storage).
 
 `frontend/.env`
 
@@ -208,12 +212,16 @@ Credentials belong in `.env`, which is git-ignored — never in source. Only
 | `VITE_API_URL` | `http://localhost:5000` | Backend base URL, no trailing slash |
 
 ```powershell
-Copy-Item backend/.env.example backend/.env
-Copy-Item frontend/.env.example frontend/.env
+if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+if (!(Test-Path frontend/.env)) { Copy-Item frontend/.env.example frontend/.env }
 ```
 
-Invalid configuration fails fast: the backend refuses to start on a bad `PORT`,
-`NODE_ENV`, `MONGODB_URI`, or empty `CORS_ORIGINS` rather than running half-configured.
+Production requires a port from 1 to 65535 and either a MongoDB URI or a
+readable password file. Supplying both fails startup. Local development and
+tests can use port 0. Blank CORS settings use the local defaults. Explicit
+lists accept HTTP(S) origins without credentials, wildcards, paths or queries.
+Vite embeds public `VITE_` values at build time. The frontend Dockerfile sets
+`VITE_API_URL=/api/v1`. Rebuild the frontend to change the bundled API path.
 
 ## Run Backend
 
@@ -225,7 +233,6 @@ npm run backend          # from the root, watch mode on http://localhost:5000
 cd backend
 npm run dev              # watch mode
 npm start                # no watcher
-npm test                 # 86 tests (most need MongoDB running)
 ```
 
 ## Run Frontend
@@ -686,10 +693,17 @@ cd backend
 npm test
 ```
 
-86 tests across 5 files, all passing:
+For the 46 database-independent tests, run from the repository root.
+
+```powershell
+node --test backend/tests/environment.test.js backend/tests/health.test.js backend/tests/reconciliation.test.js
+```
+
+The full suite contains 94 tests across six files.
 
 | File | Tests | Needs MongoDB | Covers |
 | --- | --- | --- | --- |
+| `environment.test.js` | 8 | no | production validation, secret files and safe logging |
 | `health.test.js` | 6 | no | health contract, error envelope, CORS, request id |
 | `event.test.js` | 22 | yes | validation, dedupe, immutability, indexes |
 | `reconciliation.test.js` | 32 | no | the engine as a pure function |
