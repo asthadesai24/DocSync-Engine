@@ -221,4 +221,23 @@ Retained logs exclude replaced containers. The scan cannot rule out exposure
 in discarded logs. MongoDB warned about allocator and kernel settings,
 connection limits and deprecated parameters. Review these before production.
 The resource snapshot establishes neither load capacity nor sustained stability.
-Volume reuse does not verify backup restoration. A restore rehearsal remains open.
+Volume reuse does not verify backup restoration. See the separate rehearsal below.
+
+## Isolated backup and restore rehearsal
+
+On 2027-01-01 the [restore test](mongodb/test-restore.sh) passed with the
+Compose MongoDB image. Two loopback-only MongoDB processes used fresh data
+directories inside one disposable container. A compressed mongodump archive
+restored three synthetic documents across events and audit with zero failures.
+Sorted BSON-aware document and index snapshots matched, including the unique
+eventId index. This checks the tools and fixture only. The separate
+[cold restore report](release-readiness-v0.2.0.md) covers identity recovery
+and timing for a real snapshot taken before collection initialization.
+
+From the repository root in PowerShell with the pinned image available locally,
+run the script only through the disposable container below.
+
+```powershell
+Get-Content -Raw docker/mongodb/test-restore.sh | docker run --rm -i --network none --pull never --user 999:999 --entrypoint bash mongo@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c -c "tr -d '\r' | bash"
+if ($LASTEXITCODE) { throw 'Restore rehearsal failed' }
+```
