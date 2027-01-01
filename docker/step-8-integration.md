@@ -33,6 +33,80 @@ The earlier summary preserves the aggregate for S8-001–S8-036. Individual
 IDs, commands and raw results for those groups were unavailable when this
 report was assembled. Preserve the original runner output on future runs.
 
+## Step 9 release verification
+
+On 1 January 2027, the read-only checks below ran against the application
+at `59a7fed` with documentation edits only. The infrastructure verifier
+returned exit code 0 with **34 passes, zero failures and zero skips**.
+The S9 IDs follow its output order. They are separate from the historical
+Step 8 totals. The original S8-001–S8-036 breakdown remains unavailable
+after checking repository history and the local project testing directory.
+
+Run from the repository root in Windows PowerShell. The timestamps identify
+the original installation. On another installation, use its independently
+recorded baseline from the [storage runbook](mongodb/README.md#storage-verification-and-recovery-rehearsal).
+
+```powershell
+docker compose config -q
+if ($LASTEXITCODE) { throw 'Invalid Compose configuration' }
+powershell.exe -NoProfile -File .\docker\Test-DocSyncInfrastructure.ps1 -DataCreatedAt '2026-12-31T10:38:02Z' -ConfigCreatedAt '2026-12-31T10:38:02Z'
+if ($LASTEXITCODE) { throw 'Infrastructure verification failed' }
+```
+
+The [verifier](Test-DocSyncInfrastructure.ps1) checks the original stack.
+The database network is `docsync-i1-db-internal` and the app network is
+`docsync-engine_app`. Both diagram requests use `docsync-smoke-67`.
+
+| ID | Check | Expected | Observed | Result |
+| --- | --- | --- | --- | --- |
+| S9-001 | Compose preflight | Valid configuration and exclusive storage | Configuration, labels and mount checks passed | PASS |
+| S9-002 | Frontend count | One container | 1 | PASS |
+| S9-003 | Frontend state | Running and healthy | Running and healthy | PASS |
+| S9-004 | Frontend ports | 127.0.0.1:8080 | 127.0.0.1:8080 | PASS |
+| S9-005 | Frontend networks | app | app | PASS |
+| S9-006 | Backend count | One container | 1 | PASS |
+| S9-007 | Backend state | Running and healthy | Running and healthy | PASS |
+| S9-008 | Backend ports | No host binding | No host binding | PASS |
+| S9-009 | Backend networks | app and database | app and database | PASS |
+| S9-010 | MongoDB count | One container | 1 | PASS |
+| S9-011 | MongoDB state | Running and healthy | Running and healthy | PASS |
+| S9-012 | MongoDB ports | No host binding | No host binding | PASS |
+| S9-013 | MongoDB networks | database | database | PASS |
+| S9-014 | data volume owner | Only Compose mongo | Compose mongo alone | PASS |
+| S9-015 | data volume creation | Recorded UTC timestamp below | 2026-12-31T10:38:02Z | PASS |
+| S9-016 | config volume owner | Only Compose mongo | Compose mongo alone | PASS |
+| S9-017 | config volume creation | Recorded UTC timestamp below | 2026-12-31T10:38:02Z | PASS |
+| S9-018 | MongoDB process | Non-root mongodb user | PID 1 UID matched mongodb | PASS |
+| S9-019 | /data/db ownership | MongoDB UID and GID | Both matched | PASS |
+| S9-020 | /data/db access | Writable by owner | test -w succeeded | PASS |
+| S9-021 | /data/configdb ownership | MongoDB UID and GID | Both matched | PASS |
+| S9-022 | /data/configdb access | Writable by owner | test -w succeeded | PASS |
+| S9-023 | App network | Non-internal bridge | Non-internal bridge | PASS |
+| S9-024 | App membership | frontend and backend | frontend and backend | PASS |
+| S9-025 | Database network | Internal bridge | Internal bridge | PASS |
+| S9-026 | Database membership | backend and mongo | backend and mongo | PASS |
+| S9-027 | Frontend to backend | DNS and HTTP available | Lookup and health request succeeded | PASS |
+| S9-028 | Frontend to mongo | DNS lookup denied by isolation | getent exit 2 | PASS |
+| S9-029 | Backend to mongo | DNS available | Node lookup succeeded | PASS |
+| S9-030 | Dashboard | 200 with JS asset | 200 with JS reference | PASS |
+| S9-031 | Nginx /healthz | 200 and ok | 200 and ok | PASS |
+| S9-032 | Proxied health | 200, correct service, connected | 200, service matched, connected | PASS |
+| S9-033 | Proxied events | 200, success and matching diagram | 200, success and ID matched | PASS |
+| S9-034 | Proxied reconciliation | 200, success and matching diagram | 200, success and ID matched | PASS |
+
+The [two-stack verification commands](#read-only-verification) also passed.
+
+| ID | Check | Expected | Observed | Result |
+| --- | --- | --- | --- | --- |
+| S9-035 | Process identity and exposure | Healthy, non-root, only loopback frontends published | Six healthy services, UIDs 101/1000/999, zero effective capabilities, only ports 8080 and 18080 published on loopback | PASS |
+| S9-036 | Dashboard and API | Two dashboards with JS, CSS and connected APIs | Both returned 200, assets loaded and both APIs reported connected | PASS |
+| S9-037 | Isolated fixture replay | Eight GET responses match the Step 8 digest | Combined SHA-256 matched | PASS |
+
+This pass did not rerun the 94-test suite, submit events, restart services
+or restore backups. The aggregate Step 8 result is the only available
+record for the first 36 groups. Individual historical results cannot be
+inferred from these checks.
+
 ## Backend and workflow coverage
 
 The backend runs `node --test` via `npm test` in `backend`. The six suites

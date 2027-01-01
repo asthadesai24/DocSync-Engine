@@ -55,10 +55,20 @@ the order, and which earlier decisions it invalidates.
 ## Project Structure
 
 ```text
-OnMysite/
+DocSync-Engine/
+  compose.yaml                     # frontend, backend and MongoDB
+  docker/
+    Invoke-DocSyncCompose.ps1      # preflight and startup with protected credentials
+    Test-DocSyncInfrastructure.ps1 # read-only checks against the running stack
+    compose.md                     # operations and troubleshooting
+    step-8-integration.md          # test results and release verification
+    mongodb/                       # provisioning, access checks and storage runbook
   backend/
+    Dockerfile
+    .dockerignore
     src/
       config/environment.js        # validated env configuration (throws on bad input)
+      config/logging.js            # safe operational diagnostics
       config/database.js           # MongoDB connect / disconnect / status / index build
       controllers/health.controller.js
       controllers/eventController.js        # thin: maps service results to HTTP
@@ -83,6 +93,7 @@ OnMysite/
       validators/eventValidator.js # pure validation + normalization
       app.js                       # Express wiring only (importable by tests)
       server.js                    # DB connect + HTTP listen + graceful shutdown
+    tests/environment.test.js                   #  8 tests
     tests/health.test.js                        #  6 tests
     tests/event.test.js                         # 22 tests
     tests/reconciliation.test.js                # 32 tests (no database needed)
@@ -92,6 +103,9 @@ OnMysite/
     .env.example
     package.json
   frontend/
+    Dockerfile
+    .dockerignore
+    nginx.conf                     # static assets and same-origin API proxy
     src/
       components/BackendStatusCard.jsx
       components/ErrorBoundary.jsx
@@ -683,6 +697,9 @@ Ordering an event's revisions is left to an in-memory sort rather than given its
 one diagram's trail is small enough that that is cheaper than carrying another index.
 
 ## Tests
+
+See the [Dockerization test report](docker/step-8-integration.md) for the
+isolated workflow, recovery results, evidence limits and read-only checks.
 
 The database tests delete fixtures at hardcoded loopback addresses. Run the
 suite only with a disposable MongoDB instance in an isolated network namespace.
