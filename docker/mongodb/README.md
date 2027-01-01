@@ -1,7 +1,9 @@
 # DocSync MongoDB on Docker Desktop
 
-Increment 1, Step 5 uses one authenticated MongoDB 8.0.40 server. Run the
-PowerShell 5.1 examples from the repository root. No Compose file is required.
+Step 5 provisions one authenticated MongoDB 8.0.40 server. Step 6 transfers
+its storage to the Compose service `mongo` under the same container name.
+Run the PowerShell 5.1 examples from the repository root. The standalone
+launch commands below apply only to initial provisioning or approved rollback.
 
 **Already provisioned?** Skip directly to [Verify access](#verify-access).
 The Step 5 database already has users and named volumes. Never run the
@@ -159,7 +161,44 @@ an initialized instance fails. Provisioning is not atomic. If it stops partway,
 preserve both secrets and volumes, inspect the reported step with the
 administrator and repair only the missing identity or role.
 
-## Replacement and recovery
+## Standalone to Compose handoff
+
+Skip this section if `docker compose ps -a mongo` already lists the server.
+For an existing standalone installation, verify access first. Record the full
+container ID, image digest, volume creation times and destinations. Confirm
+the network is internal and neither volume has another owner, including stopped
+containers. Pause other Docker operations against these resources.
+
+1. Build both application images as described in the [root README](../../README.md).
+   The helper's preflight intentionally rejects the standalone owner.
+2. Stop the verified standalone server with a 30-second timeout. Require exit
+   code 0. If the previous shutdown was unclean, preserve a cold copy before
+   recovery, then verify the original server and obtain a clean shutdown.
+3. Back up both stopped mounts outside the repository, restrict access and
+   verify checksums. Rehearse restoration on isolated storage before relying
+   on a backup for important data.
+4. With explicit approval, remove only the verified stopped container by ID.
+   Omit volume removal flags. Preserve both external volumes, the internal
+   network and both DPAPI files. Never run two servers on one database volume.
+5. Run the following commands individually. Stop on failure. Define the
+   [verification helper](#verify-access) first.
+
+```powershell
+.\docker\Invoke-DocSyncCompose.ps1 -Action Preflight
+.\docker\Invoke-DocSyncCompose.ps1 -Action Up -Service mongo
+Invoke-DocSyncMongoScript
+.\docker\Invoke-DocSyncCompose.ps1 -Action Up -Service frontend
+docker compose ps
+```
+
+Confirm the same volume names, creation times and mount destinations.
+If access fails, leave application services stopped. Check the image, mounts,
+Windows account and DPAPI files before considering rollback. Never rerun
+provisioning. To roll back, first stop Compose, verify a clean database exit
+and obtain approval to remove its stopped containers. Confirm zero owners
+before reusing the original standalone launch command with the existing resources.
+
+## Standalone replacement and recovery
 
 1. Record the container ID, image digest, network, both volume names and
    creation times. Verify access and take a restorable backup before replacing
@@ -183,8 +222,7 @@ Keep the Windows service on its existing loopback port. The automated backend
 tests hardcode loopback database addresses and delete records. Run them only
 against a separate disposable instance in an isolated network namespace.
 
-For Step 6, stop the standalone server before Compose takes over the existing
-volumes. Keep MongoDB internal and give only the backend access to the
+Keep MongoDB internal and give only the backend access to the
 application credential. Use host `mongo:27017` with authentication database
 `documentation_reconciliation`. Do not pass administrator credentials to the
 backend or any database secret to Vite. Verify authenticated Mongoose startup,

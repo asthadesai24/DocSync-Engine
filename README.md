@@ -15,10 +15,10 @@ React dashboard.
 | --- | --- |
 | Frontend | React 18, Vite 5, HTML5, CSS |
 | Backend | Node.js 20+, Express 4 |
-| Database | MongoDB 7 via Mongoose 9 |
+| Database | MongoDB 7 locally or 8.0.40 in Compose, via Mongoose 9 |
 | Language | JavaScript (ESM) |
 | Tests | Node built-in test runner (`node:test`) — no test framework dependency |
-| Planned | Docker (later phases) |
+| Containers | Docker Compose, Node.js 24, unprivileged Nginx |
 
 No UI framework, no state library, no test runner, no ORM beyond Mongoose. The backend has
 four runtime dependencies (`express`, `mongoose`, `cors`, `dotenv`) and zero devDependencies.
@@ -125,7 +125,35 @@ directly. Database access lives only in the model and service layers — routes 
 controllers never touch Mongoose. The reconciliation engine imports neither Express nor
 Mongoose.
 
+## Run with Docker Compose
+
+Use Windows PowerShell 5.1 from the repository root with Docker Desktop in
+Linux container mode. The [Compose file](compose.yaml) expects an existing
+internal network, two external volumes and the original Windows user's DPAPI
+credentials. On a new machine, follow the [MongoDB runbook](docker/mongodb/README.md)
+through provisioning and handoff first. Never bootstrap an existing database.
+
+For an already migrated installation, run each command only if the previous
+one succeeds. Keep loopback port 8080 free and use the default project name.
+
+```powershell
+.\docker\Invoke-DocSyncCompose.ps1 -Action Validate
+.\docker\Invoke-DocSyncCompose.ps1 -Action Preflight
+docker compose build backend frontend
+if ($LASTEXITCODE) { throw 'Build failed' }
+.\docker\Invoke-DocSyncCompose.ps1 -Action Up -Service frontend
+docker compose ps
+```
+
+Open [the dashboard](http://127.0.0.1:8080/). Starting the frontend also
+starts its dependencies. The helper uses local application images and waits
+for health checks. Use `docker compose stop` to stop the stack and the same
+helper to bring it back. See the [operations guide and test results](docker/compose.md)
+for routing, secrets, smoke tests and recovery.
+
 ## Installation
+
+The following installation and run commands are for local development outside Compose.
 
 Requires Node.js 20 or newer (developed on Node 22) and a running MongoDB instance
 (developed against MongoDB 7 on `localhost:27017`).
@@ -254,6 +282,9 @@ Three details worth knowing:
 An unknown diagram is not an error — it renders as an empty state, matching the backend.
 
 ## API
+
+Through Nginx, use only the versioned API paths under `/api/v1/`.
+The bare paths below apply to direct backend access during local development.
 
 Every `/events` and `/reconciliation` path below is served both bare and under `/api/v1`.
 `GET /health` and `GET /api/v1/health` are distinct endpoints with different payloads.
@@ -646,6 +677,10 @@ one diagram's trail is small enough that that is cheaper than carrying another i
 
 ## Tests
 
+The database tests delete fixtures at hardcoded loopback addresses. Run the
+suite only with a disposable MongoDB instance in an isolated network namespace.
+Use the [read-only smoke tests](docker/compose.md#read-only-smoke-tests) for Compose.
+
 ```powershell
 cd backend
 npm test
@@ -681,4 +716,3 @@ server; it is not part of `npm test`.
   built bundle, and rendering it against the live API.
 - `npm run build` currently emits ~156 kB of JS (~50 kB gzipped) from 46 modules; that is
   React plus the app, with no other runtime dependencies.
-- Docker is not in the repository yet.

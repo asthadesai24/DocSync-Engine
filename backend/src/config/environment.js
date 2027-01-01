@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import dotenv from 'dotenv';
 
@@ -50,7 +51,26 @@ function readCorsOrigins(raw) {
   return Object.freeze(origins);
 }
 
-function readMongodbUri(raw) {
+function readMongodbUri(raw, passwordFile) {
+  if (passwordFile !== undefined) {
+    if (!isBlank(raw)) {
+      throw new Error('Configure only one of MONGODB_URI and MONGODB_PASSWORD_FILE.');
+    }
+    let password;
+    try {
+      password = readFileSync(passwordFile, 'utf8').replace(/\r?\n$/, '');
+    } catch {
+      throw new Error('Cannot read MONGODB_PASSWORD_FILE.');
+    }
+    // Step 5 provisions 32 random bytes as unpadded base64url.
+    if (!/^[A-Za-z0-9_-]{43}$/.test(password)) {
+      throw new Error('Invalid MongoDB application password format.');
+    }
+    const database = 'documentation_reconciliation';
+    return `mongodb://docsync_app:${encodeURIComponent(password)}@mongo:27017/${database}` +
+      `?authSource=${database}&authMechanism=SCRAM-SHA-256`;
+  }
+
   const uri = isBlank(raw) ? DEFAULT_MONGODB_URI : String(raw).trim();
 
   if (!/^mongodb(\+srv)?:\/\/.+/.test(uri)) {
@@ -70,7 +90,7 @@ export const config = Object.freeze({
   port: readPort(process.env.PORT),
   nodeEnv: readNodeEnv(process.env.NODE_ENV),
   corsOrigins: readCorsOrigins(process.env.CORS_ORIGINS),
-  mongodbUri: readMongodbUri(process.env.MONGODB_URI),
+  mongodbUri: readMongodbUri(process.env.MONGODB_URI, process.env.MONGODB_PASSWORD_FILE),
   mongoServerSelectionTimeoutMs: 5_000,
   shutdownTimeoutMs: 10_000,
 });
