@@ -1,0 +1,48 @@
+# Only send dependency manifests and runtime JavaScript to the builder.
+**
+!package.json
+!package-lock.json
+!src/**/*.js
+!src/*.js
+
+# Local dependencies
+**/node_modules
+**/node_modules/**
+
+# Environment files and secrets
+**/.env
+**/.env.*
+**/.npmrc
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.crt
+**/*.cer
+**/secrets/
+**/credentials/
+
+# Logs and runtime artifacts
+**/*.log
+**/logs/
+**/npm-debug.log*
+**/coverage/
+**/.nyc_output/
+**/.cache/
+**/tmp/
+**/temp/
+
+# Tests and development files
+**/tests/
+**/__tests__/
+**/*.test.js
+**/*.spec.js
+
+# Version control and editor metadata
+**/.git/
+**/.github/
+**/.vscode/
+**/.idea/
+**/.DS_Store
+**/Thumbs.db
+**/*.md

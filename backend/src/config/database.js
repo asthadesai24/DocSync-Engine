@@ -15,8 +15,7 @@ export async function connectDatabase() {
     serverSelectionTimeoutMS: config.mongoServerSelectionTimeoutMs,
   });
 
-  const { name, host, port } = mongoose.connection;
-  console.log(`[${config.serviceName}] MongoDB connected: ${name} at ${host}:${port}`);
+  console.log(`[${config.serviceName}] MongoDB connected`);
 
   return mongoose.connection;
 }
@@ -42,13 +41,6 @@ export async function ensureIndexes() {
   }
 
   return built;
-}
-
-/**
- * Strips any credentials from a connection string so it is safe to log.
- */
-export function redactUri(uri) {
-  return String(uri).replace(/\/\/[^@/]*@/, '//***:***@');
 }
 
 export function isDatabaseConnected() {

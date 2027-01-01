@@ -15,10 +15,10 @@ React dashboard.
 | --- | --- |
 | Frontend | React 18, Vite 5, HTML5, CSS |
 | Backend | Node.js 20+, Express 4 |
-| Database | MongoDB 7 via Mongoose 9 |
+| Database | MongoDB 7 locally or 8.0.40 in Compose, via Mongoose 9 |
 | Language | JavaScript (ESM) |
 | Tests | Node built-in test runner (`node:test`) — no test framework dependency |
-| Planned | Docker (later phases) |
+| Containers | Docker Compose, Node.js 24, unprivileged Nginx |
 
 No UI framework, no state library, no test runner, no ORM beyond Mongoose. The backend has
 four runtime dependencies (`express`, `mongoose`, `cors`, `dotenv`) and zero devDependencies.
@@ -55,10 +55,20 @@ the order, and which earlier decisions it invalidates.
 ## Project Structure
 
 ```text
-OnMysite/
+DocSync-Engine/
+  compose.yaml                     # frontend, backend and MongoDB
+  docker/
+    Invoke-DocSyncCompose.ps1      # preflight and startup with protected credentials
+    Test-DocSyncInfrastructure.ps1 # read-only checks against the running stack
+    compose.md                     # operations and troubleshooting
+    step-8-integration.md          # test results and release verification
+    mongodb/                       # provisioning, access checks and storage runbook
   backend/
+    Dockerfile
+    .dockerignore
     src/
       config/environment.js        # validated env configuration (throws on bad input)
+      config/logging.js            # safe operational diagnostics
       config/database.js           # MongoDB connect / disconnect / status / index build
       controllers/health.controller.js
       controllers/eventController.js        # thin: maps service results to HTTP
@@ -83,6 +93,7 @@ OnMysite/
       validators/eventValidator.js # pure validation + normalization
       app.js                       # Express wiring only (importable by tests)
       server.js                    # DB connect + HTTP listen + graceful shutdown
+    tests/environment.test.js                   #  8 tests
     tests/health.test.js                        #  6 tests
     tests/event.test.js                         # 22 tests
     tests/reconciliation.test.js                # 32 tests (no database needed)
@@ -92,6 +103,9 @@ OnMysite/
     .env.example
     package.json
   frontend/
+    Dockerfile
+    .dockerignore
+    nginx.conf                     # static assets and same-origin API proxy
     src/
       components/BackendStatusCard.jsx
       components/ErrorBoundary.jsx
@@ -125,7 +139,37 @@ directly. Database access lives only in the model and service layers — routes 
 controllers never touch Mongoose. The reconciliation engine imports neither Express nor
 Mongoose.
 
+## Run with Docker Compose
+
+Use Windows PowerShell 5.1 from the repository root with Docker Desktop in
+Linux container mode. The [Compose file](compose.yaml) expects an existing
+internal network, two external volumes and the original Windows user's DPAPI
+credentials. On a new machine, follow the [MongoDB runbook](docker/mongodb/README.md)
+through provisioning and handoff first. Never bootstrap an existing database.
+
+For an already migrated installation, run each command only if the previous
+one succeeds. Keep loopback port 8080 free and use the default project name.
+
+```powershell
+.\docker\Invoke-DocSyncCompose.ps1 -Action Validate
+.\docker\Invoke-DocSyncCompose.ps1 -Action Preflight
+docker compose build backend frontend
+if ($LASTEXITCODE) { throw 'Build failed' }
+.\docker\Invoke-DocSyncCompose.ps1 -Action Up -Service frontend
+docker compose ps
+```
+
+Open [the dashboard](http://127.0.0.1:8080/). Starting the frontend also
+starts its dependencies. The helper uses local application images and waits
+for health checks. Use `docker compose stop` to stop the stack and the same
+helper to bring it back. See the [operations guide and test results](docker/compose.md)
+for routing, secrets, smoke tests and recovery. To check a running stack without
+restarting it, run `.\docker\Test-DocSyncInfrastructure.ps1`. For volume identity
+checks, supply both timestamps from the [storage baseline](docker/mongodb/README.md#storage-verification-and-recovery-rehearsal).
+
 ## Installation
+
+The following installation and run commands are for local development outside Compose.
 
 Requires Node.js 20 or newer (developed on Node 22) and a running MongoDB instance
 (developed against MongoDB 7 on `localhost:27017`).
@@ -158,8 +202,9 @@ does not start and serve requests it cannot persist.
 
 ## Environment Variables
 
-Copy each `.env.example` to `.env` in the same directory. The defaults work for local
-development, so `.env` files are optional.
+For local development the backend uses existing process variables first,
+then values from `.env` in its working directory, then application defaults.
+The Compose stack supplies its own settings and needs no root `.env` file.
 
 `backend/.env`
 
@@ -169,9 +214,10 @@ development, so `.env` files are optional.
 | `NODE_ENV` | `development` | One of `development`, `test`, `production` |
 | `MONGODB_URI` | `mongodb://localhost:27017/documentation_reconciliation` | MongoDB connection string |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origin allowlist |
+| `MONGODB_PASSWORD_FILE` | Unset | Alternative to the URI for the provisioned Compose application user |
 
-Credentials belong in `.env`, which is git-ignored — never in source. Only
-`.env.example` is committed.
+Keep credentials out of templates and source control. Compose loads the application
+secret through the [DPAPI launcher](docker/compose.md#credentials-and-storage).
 
 `frontend/.env`
 
@@ -180,12 +226,16 @@ Credentials belong in `.env`, which is git-ignored — never in source. Only
 | `VITE_API_URL` | `http://localhost:5000` | Backend base URL, no trailing slash |
 
 ```powershell
-Copy-Item backend/.env.example backend/.env
-Copy-Item frontend/.env.example frontend/.env
+if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+if (!(Test-Path frontend/.env)) { Copy-Item frontend/.env.example frontend/.env }
 ```
 
-Invalid configuration fails fast: the backend refuses to start on a bad `PORT`,
-`NODE_ENV`, `MONGODB_URI`, or empty `CORS_ORIGINS` rather than running half-configured.
+Production requires a port from 1 to 65535 and either a MongoDB URI or a
+readable password file. Supplying both fails startup. Local development and
+tests can use port 0. Blank CORS settings use the local defaults. Explicit
+lists accept HTTP(S) origins without credentials, wildcards, paths or queries.
+Vite embeds public `VITE_` values at build time. The frontend Dockerfile sets
+`VITE_API_URL=/api/v1`. Rebuild the frontend to change the bundled API path.
 
 ## Run Backend
 
@@ -197,7 +247,6 @@ npm run backend          # from the root, watch mode on http://localhost:5000
 cd backend
 npm run dev              # watch mode
 npm start                # no watcher
-npm test                 # 86 tests (most need MongoDB running)
 ```
 
 ## Run Frontend
@@ -254,6 +303,9 @@ Three details worth knowing:
 An unknown diagram is not an error — it renders as an empty state, matching the backend.
 
 ## API
+
+Through Nginx, use only the versioned API paths under `/api/v1/`.
+The bare paths below apply to direct backend access during local development.
 
 Every `/events` and `/reconciliation` path below is served both bare and under `/api/v1`.
 `GET /health` and `GET /api/v1/health` are distinct endpoints with different payloads.
@@ -646,15 +698,29 @@ one diagram's trail is small enough that that is cheaper than carrying another i
 
 ## Tests
 
+See the [Dockerization test report](docker/step-8-integration.md) for the
+isolated workflow, recovery results, evidence limits and read-only checks.
+
+The database tests delete fixtures at hardcoded loopback addresses. Run the
+suite only with a disposable MongoDB instance in an isolated network namespace.
+Use the [read-only smoke tests](docker/compose.md#read-only-smoke-tests) for Compose.
+
 ```powershell
 cd backend
 npm test
 ```
 
-86 tests across 5 files, all passing:
+For the 46 database-independent tests, run from the repository root.
+
+```powershell
+node --test backend/tests/environment.test.js backend/tests/health.test.js backend/tests/reconciliation.test.js
+```
+
+The full suite contains 94 tests across six files.
 
 | File | Tests | Needs MongoDB | Covers |
 | --- | --- | --- | --- |
+| `environment.test.js` | 8 | no | production validation, secret files and safe logging |
 | `health.test.js` | 6 | no | health contract, error envelope, CORS, request id |
 | `event.test.js` | 22 | yes | validation, dedupe, immutability, indexes |
 | `reconciliation.test.js` | 32 | no | the engine as a pure function |
@@ -681,4 +747,3 @@ server; it is not part of `npm test`.
   built bundle, and rendering it against the live API.
 - `npm run build` currently emits ~156 kB of JS (~50 kB gzipped) from 46 modules; that is
   React plus the app, with no other runtime dependencies.
-- Docker is not in the repository yet.

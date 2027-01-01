@@ -1,0 +1,55 @@
+# Only send the frontend build inputs and Nginx configuration.
+**
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!src/
+!src/**
+!nginx.conf
+
+# Local dependencies and build output
+**/node_modules/
+**/node_modules/**
+**/dist/
+**/build/
+**/.vite/
+
+# Environment files and credentials
+**/.env
+**/.env.*
+**/.npmrc
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.crt
+**/*.cer
+**/secrets/
+**/credentials/
+
+# Logs and temporary files
+**/*.log
+**/logs/
+**/npm-debug.log*
+**/.cache/
+**/tmp/
+**/temp/
+
+# Tests and coverage
+**/tests/
+**/__tests__/
+**/*.test.js
+**/*.test.jsx
+**/*.spec.js
+**/*.spec.jsx
+**/coverage/
+
+# Version control, editors and documentation
+**/.git/
+**/.github/
+**/.vscode/
+**/.idea/
+**/.DS_Store
+**/Thumbs.db
+**/*.md

@@ -3,8 +3,28 @@ node_modules/
 
 # Local environment files (.env.example is committed on purpose)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+
+# Local credentials and private keys
+*.dpapi
+*.key
+*.pem
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# MongoDB backups, including cold copies of both Docker volumes
+backups/
+*.bson
+*.archive
+mongo-*.tar
+mongo-*.tar.gz
+db.tar
+configdb.tar
+backup.tar
+backup.tar.gz
 
 # Build output
 dist/

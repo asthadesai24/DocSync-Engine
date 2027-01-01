@@ -1,0 +1,89 @@
+name: docsync-engine
+
+services:
+  mongo:
+    image: mongo@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
+    # Reserve the standalone name so an incomplete handoff fails on conflict.
+    container_name: docsync-i1-mongo
+    command: [mongod, --auth, --bind_ip_all]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    networks: [database]
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--norc", "--host", "127.0.0.1", "--eval", "quit(db.adminCommand({ping:1}).ok ? 0 : 1)"]
+      interval: 15s
+      timeout: 8s
+      start_period: 30s
+      retries: 5
+    labels:
+      docsync.project: docsync-engine
+      docsync.increment: "01"
+      docsync.service: mongodb
+
+  backend:
+    image: docsync-engine-backend:0.2.0-local
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: "5000"
+      CORS_ORIGINS: "http://127.0.0.1:8080,http://localhost:8080"
+      MONGODB_PASSWORD_FILE: /run/secrets/mongo_app_password
+    secrets:
+      # Match the non-root node user in the backend image.
+      - source: mongo_app_password
+        target: mongo_app_password
+        uid: "1000"
+        gid: "1000"
+        mode: 0400
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks: [app, database]
+    labels:
+      docsync.project: docsync-engine
+      docsync.increment: "01"
+      docsync.service: backend
+
+  frontend:
+    image: docsync-engine-frontend:0.2.0-local
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 15s
+    networks: [app]
+    labels:
+      docsync.project: docsync-engine
+      docsync.increment: "01"
+      docsync.service: frontend
+
+networks:
+  app:
+    driver: bridge
+  database:
+    external: true
+    name: docsync-i1-db-internal
+
+volumes:
+  mongo_data:
+    external: true
+    name: docsync-i1-mongo-data
+  mongo_config:
+    external: true
+    name: docsync-i1-mongo-config
+
+secrets:
+  mongo_app_password:
+    environment: DOCSYNC_MONGO_APP_PASSWORD
