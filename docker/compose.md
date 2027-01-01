@@ -118,6 +118,11 @@ foreach ($route in 'events','reconciliation') {
 
 ## Verification record, 1 January 2027
 
+### Step 8 integration and recovery
+
+See the [Step 8 test report](step-8-integration.md) for populated persistence
+tests on isolated storage, recovery timings and read-only regression checks.
+
 ### Step 7 hardening
 
 With Compose v5.8.1, all 46 database-independent tests and 34 live checks
